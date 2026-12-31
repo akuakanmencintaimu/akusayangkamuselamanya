@@ -5,7 +5,7 @@ lanwatch.py - realtime LAN/WLAN device watcher with persistent history.
   * multiple interfaces simultaneously (ethernet + wifi + monitor)
   * passive ARP / mDNS / NBNS / SSDP / DHCP monitoring
   * passive 802.11: beacons, probe requests, unencrypted data frames
-  * DNS / TLS SNI / HTTP Host activity logging
+  * DNS / TLS SNI / QUIC SNI / HTTP Host activity logging
   * periodic active ARP sweep so silent devices still appear
   * optional ARP-spoof MITM so all traffic passes through us
   * SQLite history: first_seen, last_seen, seen_count, event log
@@ -61,7 +61,7 @@ import dashboard
 ONLINE_WINDOW   = 90
 ENRICH_COOLDOWN = 600
 BPF = ("arp or (udp and (port 5353 or port 137 or port 67 or port 68 or port 1900 "
-       "or port 53)) or (tcp and (port 443 or port 80))")
+       "or port 53 or port 443)) or (tcp and (port 443 or port 80))")
 VIRTUAL = re.compile(r"^(docker|veth|br-|virbr|tun|tap|wg|zt|tailscale)")
 
 OUI_HINTS = {
@@ -88,7 +88,7 @@ RUNNING = True
 OWN_MACS = set()
 OWN_IPS = set()
 IFACES = {}
-MITM = {}            # iface -> {"gw", "gw_mac", "hosts": {ip: mac}}
+MITM = {}
 ONLINE_VENDOR = False
 
 
@@ -612,7 +612,7 @@ def render():
         out.append("")
         out.append(paint("activity:", C_B))
         for ts, ip, kind, value in act:
-            out.append(f"  {stamp(ts)}  {paint(kind, C_M):6} {ip or '':15} {value[:60]}")
+            out.append(f"  {stamp(ts)}  {paint(kind, C_M):6} {(ip or ''):15} {value[:60]}")
 
     out.append("")
     out.append(paint("recent events:", C_B))
