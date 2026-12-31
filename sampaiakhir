@@ -13,3 +13,14 @@ sudo python3 lanwatch.py --auto --web
 
 # wifi in monitor mode: APs, probe requests, client MACs
 sudo python3 lanwatch.py -i wlan0 --monitor --web
+
+
+PATCHED
+
+sudo apt install aircrack-ng nmap samba-common-bin curl -y
+pip install scapy
+
+RUN
+
+# bridged adapter, then
+sudo python3 lanwatch.py -i eth0 --mitm --web
