@@ -49,7 +49,7 @@ button.danger:hover{border-color:var(--bad);color:var(--bad)}
 input[type=text]{background:#0b0f14;border:1px solid var(--line);border-radius:5px;
 padding:5px 9px;color:var(--fg);font:inherit;width:100%}
 main{padding:16px 18px 80px}
-.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
 table{width:100%;border-collapse:collapse}
 th{text-align:left;font-size:10px;letter-spacing:.1em;text-transform:uppercase;
 color:var(--dim);padding:7px 9px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none}
@@ -97,6 +97,7 @@ padding:8px 13px;border-radius:5px;font-size:12px}
   <input type="text" id="q" placeholder="filter name / ip / mac / vendor" style="width:210px">
   <button id="live" class="on">live</button>
   <button id="beep">beep</button>
+  <button id="grp">group</button>
   <button id="exp">export</button>
 </header>
 <main>
@@ -124,15 +125,24 @@ padding:8px 13px;border-radius:5px;font-size:12px}
 <script>
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 const $ = id => document.getElementById(id);
-let LIVE = true, TAB = 'online', SORT = 'last_seen', DIR = -1, Q = '', IF = '';
+let LIVE = true, TAB = 'online', SORT = 'last_seen', DIR = -1, Q = '', IF = '', GROUP = false;
 let DATA = {devices: [], events: [], activity: [], now: 0, ifaces: []};
 let KNOWN = new Set(), BEEP = false, OPEN = null;
+
+const SUFFIX = new Set(['co.uk','com.au','co.jp','com.br','co.in','com.mx','co.za',
+  'com.tr','com.cn','co.kr','com.sg','com.hk','co.id','com.my','com.ar','com.tw']);
 
 function api(path, opts = {}) {
   const sep = path.includes('?') ? '&' : '?';
   opts.headers = Object.assign({'X-Token': TOKEN}, opts.headers || {});
   return fetch(path + sep + 't=' + encodeURIComponent(TOKEN), opts)
     .then(r => r.ok ? r.json() : Promise.reject(r.status));
+}
+function base(v) {
+  const p = String(v).toLowerCase().split('.');
+  if (p.length < 3) return v;
+  const two = p.slice(-2).join('.');
+  return SUFFIX.has(two) ? p.slice(-3).join('.') : two;
 }
 function beep() {
   if (!BEEP) return;
@@ -195,13 +205,24 @@ function render() {
   body.textContent = '';
 
   if (TAB === 'activity') {
-    for (const a of DATA.activity) {
+    let acts = DATA.activity.slice();
+    if (GROUP) {
+      const agg = {};
+      for (const a of acts) {
+        const b = base(a.value);
+        if (!agg[b]) agg[b] = {value: b, kind: a.kind, ts: a.ts, n: 0, macs: {}};
+        agg[b].n++;
+        agg[b].macs[a.mac] = 1;
+        if (a.ts > agg[b].ts) agg[b].ts = a.ts;
+      }
+      acts = Object.values(agg).sort((x, y) => y.ts - x.ts);
+    }
+    for (const a of acts) {
       const tr = document.createElement('tr');
       tr.innerHTML = '<td class="mono">' + ago(a.ts) + ' ago</td>' +
-        '<td class="mono">' + esc(a.ip || '—') + '</td>' +
-        '<td class="mono">' + a.mac + '</td>' +
+        '<td class="mono">' + (a.macs ? Object.keys(a.macs).length + ' dev' : esc(a.ip || '—')) + '</td>' +
         '<td><span class="tag">' + a.kind + '</span></td>' +
-        '<td class="name">' + esc(a.value) + '</td>';
+        '<td class="name">' + esc(a.value) + (a.n ? ' ×' + a.n : '') + '</td>';
       body.appendChild(tr);
     }
   } else {
@@ -307,6 +328,7 @@ $('live').onclick = e => {
   if (LIVE) poll();
 };
 $('beep').onclick = e => { BEEP = !BEEP; e.target.classList.toggle('on', BEEP); };
+$('grp').onclick = e => { GROUP = !GROUP; e.target.classList.toggle('on', GROUP); render(); };
 $('exp').onclick = () => location.href = '/api/export?fmt=csv&t=' + encodeURIComponent(TOKEN);
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
   TAB = b.dataset.tab;
