@@ -105,6 +105,7 @@ padding:8px 13px;border-radius:5px;font-size:12px}
     <button data-tab="unknown">unknown</button>
     <button data-tab="trusted">trusted</button>
     <button data-tab="ap">access points</button>
+    <button data-tab="activity">activity</button>
     <button data-tab="all">all</button>
   </div>
   <table>
@@ -124,7 +125,8 @@ padding:8px 13px;border-radius:5px;font-size:12px}
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
 const $ = id => document.getElementById(id);
 let LIVE = true, TAB = 'online', SORT = 'last_seen', DIR = -1, Q = '', IF = '';
-let DATA = {devices: [], events: [], now: 0, ifaces: []}, KNOWN = new Set(), BEEP = false, OPEN = null;
+let DATA = {devices: [], events: [], activity: [], now: 0, ifaces: []};
+let KNOWN = new Set(), BEEP = false, OPEN = null;
 
 function api(path, opts = {}) {
   const sep = path.includes('?') ? '&' : '?';
@@ -191,24 +193,37 @@ function render() {
 
   const body = $('rows');
   body.textContent = '';
-  for (const d of visible()) {
-    const tr = document.createElement('tr');
-    tr.className = 'row';
-    const dotCls = d.online ? (d.trusted ? 'on' : 'unk') : '';
-    const label = d.label || d.hostname || (d.ssid ? '[' + d.ssid + ']' : '—');
-    tr.innerHTML =
-      '<td><span class="dot ' + dotCls + '"></span></td>' +
-      '<td class="mono">' + esc(d.ip || '—') + '</td>' +
-      '<td class="name' + (d.ap ? ' ap' : '') + '">' + esc(label) + '</td>' +
-      '<td class="mono">' + d.mac + '</td>' +
-      '<td class="mono">' + esc((d.vendor || '—').slice(0, 22)) + '</td>' +
-      '<td class="mono">' + esc(d.ifaces || '—') + '</td>' +
-      '<td class="mono">' + ago(d.last_seen) + ' ago</td>' +
-      '<td class="mono">' + d.seen_count + '</td>' +
-      '<td><span class="tag ' + (d.trusted ? 'trusted' : 'unknown') + '">' +
-        (d.trusted ? 'trusted' : 'unknown') + '</span></td>';
-    tr.onclick = () => openPanel(d.mac);
-    body.appendChild(tr);
+
+  if (TAB === 'activity') {
+    for (const a of DATA.activity) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td class="mono">' + ago(a.ts) + ' ago</td>' +
+        '<td class="mono">' + esc(a.ip || '—') + '</td>' +
+        '<td class="mono">' + a.mac + '</td>' +
+        '<td><span class="tag">' + a.kind + '</span></td>' +
+        '<td class="name">' + esc(a.value) + '</td>';
+      body.appendChild(tr);
+    }
+  } else {
+    for (const d of visible()) {
+      const tr = document.createElement('tr');
+      tr.className = 'row';
+      const dotCls = d.online ? (d.trusted ? 'on' : 'unk') : '';
+      const label = d.label || d.hostname || (d.ssid ? '[' + d.ssid + ']' : '—');
+      tr.innerHTML =
+        '<td><span class="dot ' + dotCls + '"></span></td>' +
+        '<td class="mono">' + esc(d.ip || '—') + '</td>' +
+        '<td class="name' + (d.ap ? ' ap' : '') + '">' + esc(label) + '</td>' +
+        '<td class="mono">' + d.mac + '</td>' +
+        '<td class="mono">' + esc((d.vendor || '—').slice(0, 22)) + '</td>' +
+        '<td class="mono">' + esc(d.ifaces || '—') + '</td>' +
+        '<td class="mono">' + ago(d.last_seen) + ' ago</td>' +
+        '<td class="mono">' + d.seen_count + '</td>' +
+        '<td><span class="tag ' + (d.trusted ? 'trusted' : 'unknown') + '">' +
+          (d.trusted ? 'trusted' : 'unknown') + '</span></td>';
+      tr.onclick = () => openPanel(d.mac);
+      body.appendChild(tr);
+    }
   }
 
   $('evs').textContent = '';
@@ -228,6 +243,7 @@ function openPanel(mac) { OPEN = mac; $('panel').classList.add('open'); render()
 function closePanel() { OPEN = null; $('panel').classList.remove('open'); }
 function fillPanel(d) {
   const hist = DATA.events.filter(e => e.mac === d.mac).slice(0, 12);
+  const acts = DATA.activity.filter(a => a.mac === d.mac).slice(0, 15);
   $('panel').innerHTML =
     '<button class="danger" style="float:right" onclick="closePanel()">close</button>' +
     '<h2>' + esc(d.label || d.hostname || d.ssid || 'unnamed') + '</h2>' +
@@ -248,7 +264,11 @@ function fillPanel(d) {
       '<button class="' + (d.trusted ? 'on' : '') + '" onclick="setTrust(\'' + d.mac + '\',' +
         (d.trusted ? 0 : 1) + ')">' + (d.trusted ? 'trusted' : 'mark trusted') + '</button>' +
       '<button class="danger" onclick="forget(\'' + d.mac + '\')">forget</button>' +
-    '</div><label>history</label>' +
+    '</div><label>recent activity</label>' +
+    (acts.length ? acts.map(a => '<div class="ev"><b>' + a.kind + '</b>' +
+      esc(a.value) + ' · ' + ago(a.ts) + ' ago</div>').join('')
+      : '<div class="ev">none</div>') +
+    '<label>history</label>' +
     (hist.length ? hist.map(e => '<div class="ev"><b class="' + e.kind + '">' + e.kind +
       '</b>' + esc(e.ip || '') + ' · ' + esc(e.ts_s) + '</div>').join('')
       : '<div class="ev">no events</div>');
@@ -396,6 +416,8 @@ def state(db, lock, ctx):
         rows = db.execute(f"SELECT {COLS} FROM devices").fetchall()
         ev = db.execute("SELECT ts, mac, ip, kind FROM events "
                         "ORDER BY ts DESC LIMIT 60").fetchall()
+        act = db.execute("SELECT ts, mac, ip, kind, value FROM activity "
+                         "ORDER BY ts DESC LIMIT 100").fetchall()
 
     devices = []
     for (mac, ip, host, vendor, label, trusted, iface, ifaces, ssid,
@@ -417,8 +439,10 @@ def state(db, lock, ctx):
 
     events = [{"ts": t, "ts_s": stamp(t), "mac": m, "ip": i, "kind": k}
               for t, m, i, k in ev]
+    activity = [{"ts": t, "ts_s": stamp(t), "mac": m, "ip": i, "kind": k,
+                 "value": v} for t, m, i, k, v in act]
     return {"now": now, "ifaces": sorted(ctx["ifaces"]), "devices": devices,
-            "events": events}
+            "events": events, "activity": activity}
 
 
 def start(db, lock, ifaces, bind="127.0.0.1", port=8787, token=None):
