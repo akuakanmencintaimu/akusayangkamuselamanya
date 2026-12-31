@@ -1,0 +1,15 @@
+REQ
+
+sudo apt install python3-pip nmap samba-common-bin -y
+pip install scapy
+
+RUN
+
+# ethernet + wifi at the same time, with dashboard
+sudo python3 lanwatch.py -i eth0 -i wlan0 --web
+
+# every physical interface, no flags needed
+sudo python3 lanwatch.py --auto --web
+
+# wifi in monitor mode: APs, probe requests, client MACs
+sudo python3 lanwatch.py -i wlan0 --monitor --web
