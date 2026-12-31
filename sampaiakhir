@@ -24,3 +24,13 @@ RUN
 
 # bridged adapter, then
 sudo python3 lanwatch.py -i eth0 --mitm --web
+
+
+PATCHED
+
+sudo apt install aircrack-ng nmap samba-common-bin curl -y
+pip install --break-system-packages scapy cryptography
+
+RUN
+
+sudo python3 lanwatch.py -i eth0 --mitm --web
